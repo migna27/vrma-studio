@@ -27,3 +27,15 @@ npm test
 # Compilar y empaquetar instaladores de escritorio (Windows / macOS / Linux)
 npm run build:electron
 ```
+
+## Instaladores automáticos (GitHub Actions)
+
+El workflow [`.github/workflows/build-installers.yml`](.github/workflows/build-installers.yml) ejecuta las pruebas y compila instaladores para **Windows** (`.exe` NSIS y portable), **macOS** (`.dmg` y `.zip`) y **Linux** (`.AppImage` y `.deb`):
+
+- **Ejecución manual**: desde la pestaña **Actions** en GitHub (`Build Desktop Installers` → *Run workflow*).
+- **Release automática**: al subir un tag de versión:
+  ```bash
+  git tag v1.0.0
+  git push origin v1.0.0
+  ```
+  Los instaladores se adjuntan automáticamente a la release en GitHub.

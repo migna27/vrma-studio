@@ -4,7 +4,15 @@
   "version": "1.0.0",
   "description": "Aplicación de escritorio para convertir animaciones FBX, BVH, GLB/glTF y VMD a formato VRMA 1.0 con visor 3D y vista previa en avatares VRM",
   "main": "electron/main.cjs",
-  "author": "VRMA Studio",
+  "homepage": "https://github.com/migna27/vrma-studio",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/migna27/vrma-studio.git"
+  },
+  "author": {
+    "name": "VRMA Studio",
+    "email": "dev@vrmastudio.app"
+  },
   "license": "MIT",
   "scripts": {
     "dev": "vite",
