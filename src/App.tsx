@@ -25,6 +25,7 @@ import type {
   BoneMapping,
   ExportSettings,
   LoadedAnimationAsset,
+  VrmAvatarProportions,
   VrmaExportResult,
   VrmHumanoidBoneName,
 } from './types/vrma';
@@ -52,6 +53,11 @@ function buildDefaultSettings(asset: LoadedAnimationAsset, clipIndex = 0): Expor
     includeExpressions: true,
     includeFingers: true,
     clipName: clip?.name || asset.fileName.replace(/\.[^.]+$/, ''),
+    mmdArmAngleDeg: 35,
+    mmdSolveLegIk: true,
+    mmdRigPreset: 'tda',
+    mmdLegScale: 1.0,
+    mmdAutoGround: true,
   };
 }
 
@@ -70,7 +76,12 @@ export const App: React.FC = () => {
   const [currentTime, setCurrentTime] = useState<number>(0);
 
   const [vrmAvatarData, setVrmAvatarData] = useState<{ name: string; buffer: ArrayBuffer } | null>(null);
-  const [vrmInfo, setVrmInfo] = useState<{ title: string; version: string; expressions: string[] } | null>(null);
+  const [vrmInfo, setVrmInfo] = useState<{
+    title: string;
+    version: string;
+    expressions: string[];
+    proportions: VrmAvatarProportions;
+  } | null>(null);
 
   const [exportPreview, setExportPreview] = useState<VrmaExportResult | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -121,7 +132,7 @@ export const App: React.FC = () => {
 
     const timer = window.setTimeout(() => {
       try {
-        const result = exportToVrma(asset, activeClip, mapping, settings);
+        const result = exportToVrma(asset, activeClip, mapping, settings, vrmInfo?.proportions ?? null);
         setExportPreview(result);
       } catch (err) {
         setExportPreview(null);
@@ -130,7 +141,7 @@ export const App: React.FC = () => {
     }, 90);
 
     return () => window.clearTimeout(timer);
-  }, [asset, activeClip, mapping, settings, mappingStats.isValidForExport, showToast]);
+  }, [asset, activeClip, mapping, settings, vrmInfo?.proportions, mappingStats.isValidForExport, showToast]);
 
   // Spacebar play/pause shortcut
   useEffect(() => {
@@ -197,7 +208,8 @@ export const App: React.FC = () => {
   const handleExportVrma = async () => {
     if (!activeClip) return;
     try {
-      const result = exportPreview ?? exportToVrma(asset, activeClip, mapping, settings);
+      const result =
+        exportPreview ?? exportToVrma(asset, activeClip, mapping, settings, vrmInfo?.proportions ?? null);
       const safeBase = (settings.clipName || 'animation').replace(/[^\w.-]+/g, '_');
       const defaultFileName = safeBase.endsWith('.vrma') ? safeBase : `${safeBase}.vrma`;
 
@@ -379,6 +391,9 @@ export const App: React.FC = () => {
             onClearVrm={() => {
               setVrmAvatarData(null);
               setVrmInfo(null);
+              setSettings((prev) =>
+                prev.mmdRigPreset === 'vrm' ? { ...prev, mmdRigPreset: 'tda' } : prev,
+              );
             }}
             onVrmLoaded={(info) => {
               setVrmInfo(info);
@@ -461,6 +476,9 @@ export const App: React.FC = () => {
                 expressionCount={activeClip.expressions.length}
                 settings={settings}
                 onUpdateSettings={(patch) => setSettings((prev) => ({ ...prev, ...patch }))}
+                isVmd={asset.format === 'vmd'}
+                vmdFeatures={asset.vmdData?.detectedFeatures}
+                vrmProportions={vrmInfo?.proportions ?? null}
               />
             )}
 

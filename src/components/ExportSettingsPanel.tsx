@@ -1,6 +1,20 @@
 import React from 'react';
-import { Scissors, Compass, Repeat, SlidersHorizontal } from 'lucide-react';
-import type { ExportSettings, LoadedAnimationClip } from '../types/vrma';
+import { Scissors, Compass, Repeat, SlidersHorizontal, Ruler } from 'lucide-react';
+import type {
+  ExportSettings,
+  LoadedAnimationClip,
+  MmdRigPreset,
+  VmdDetectedFeatures,
+  VrmAvatarProportions,
+} from '../types/vrma';
+
+const MMD_PRESET_OPTIONS: Array<{ id: MmdRigPreset; label: string; desc: string }> = [
+  { id: 'tda', label: 'Tda', desc: 'Tda (1.62 m)' },
+  { id: 'animasa', label: 'Animasa', desc: 'Animasa (1.58 m)' },
+  { id: 'tall', label: 'Alto', desc: 'Alto (1.78 m)' },
+  { id: 'chibi', label: 'Chibi', desc: 'Chibi (1.20 m)' },
+  { id: 'vrm', label: 'VRM', desc: 'Avatar VRM cargado' },
+];
 
 interface ExportSettingsPanelProps {
   clips: LoadedAnimationClip[];
@@ -10,6 +24,9 @@ interface ExportSettingsPanelProps {
   expressionCount: number;
   settings: ExportSettings;
   onUpdateSettings: (patch: Partial<ExportSettings>) => void;
+  isVmd?: boolean;
+  vmdFeatures?: VmdDetectedFeatures;
+  vrmProportions?: VrmAvatarProportions | null;
 }
 
 export const ExportSettingsPanel: React.FC<ExportSettingsPanelProps> = ({
@@ -20,6 +37,9 @@ export const ExportSettingsPanel: React.FC<ExportSettingsPanelProps> = ({
   expressionCount,
   settings,
   onUpdateSettings,
+  isVmd = false,
+  vmdFeatures,
+  vrmProportions = null,
 }) => {
   const safeDuration = Math.max(clipDuration, 0.05);
   const startFrame = Math.round(settings.startTime * settings.fps);
@@ -28,6 +48,123 @@ export const ExportSettingsPanel: React.FC<ExportSettingsPanelProps> = ({
 
   return (
     <div className="panel-stack settings-scroll">
+      {isVmd && (
+        <section className="settings-group">
+          <div className="group-header">
+            <Ruler size={14} />
+            <span>Calibración MMD (VMD)</span>
+          </div>
+
+          <div className="field-row">
+            <label>Proporciones del rig de referencia</label>
+            <div className="segmented-mini">
+              {MMD_PRESET_OPTIONS.map((p) => {
+                const disabled = p.id === 'vrm' && !vrmProportions;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    disabled={disabled}
+                    title={
+                      disabled
+                        ? 'Carga primero un avatar .vrm para usar sus proporciones medidas'
+                        : p.desc
+                    }
+                    className={`seg-btn ${settings.mmdRigPreset === p.id ? 'active' : ''}`}
+                    onClick={() => onUpdateSettings({ mmdRigPreset: p.id })}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="range-caption mono">
+              {settings.mmdRigPreset === 'vrm' && vrmProportions
+                ? `Avatar VRM: ${vrmProportions.totalHeight.toFixed(2)} m · piernas ${vrmProportions.legLength.toFixed(2)} m · cadera ${vrmProportions.hipsHeight.toFixed(2)} m`
+                : vrmProportions
+                  ? `Avatar VRM disponible (${vrmProportions.totalHeight.toFixed(2)} m · piernas ${vrmProportions.legLength.toFixed(2)} m)`
+                  : 'Carga un avatar .vrm para calibrar a su estatura y piernas reales'}
+            </div>
+          </div>
+
+          <div className="field-row">
+            <div className="label-split">
+              <label htmlFor="mmd-arm-angle">Ángulo A-Pose → T-Pose (brazos)</label>
+              <span className="mono value-badge">{settings.mmdArmAngleDeg}°</span>
+            </div>
+            <div className="segmented-mini">
+              {[0, 30, 35, 45].map((deg) => (
+                <button
+                  key={deg}
+                  type="button"
+                  className={`seg-btn ${settings.mmdArmAngleDeg === deg ? 'active' : ''}`}
+                  onClick={() => onUpdateSettings({ mmdArmAngleDeg: deg })}
+                >
+                  {deg}°
+                </button>
+              ))}
+            </div>
+            <input
+              id="mmd-arm-angle"
+              type="range"
+              min={0}
+              max={55}
+              step={1}
+              className="range-slider"
+              value={settings.mmdArmAngleDeg}
+              onChange={(e) => onUpdateSettings({ mmdArmAngleDeg: Number(e.target.value) })}
+            />
+          </div>
+
+          <div className="field-row">
+            <div className="label-split">
+              <label htmlFor="mmd-leg-scale">Escala de longitud de piernas</label>
+              <span className="mono value-badge">{settings.mmdLegScale.toFixed(2)}×</span>
+            </div>
+            <input
+              id="mmd-leg-scale"
+              type="range"
+              min={0.6}
+              max={1.5}
+              step={0.02}
+              className="range-slider"
+              value={settings.mmdLegScale}
+              onChange={(e) => onUpdateSettings({ mmdLegScale: Number(e.target.value) })}
+            />
+          </div>
+
+          <label className="toggle-row">
+            <div>
+              <span className="toggle-title">Resolver IK de piernas y tobillos (CCD-IK)</span>
+              <span className="toggle-desc">
+                {vmdFeatures?.hasLegIk
+                  ? 'Pistas Leg IK detectadas en este VMD'
+                  : 'No se detectaron pistas Leg IK en este VMD'}
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={settings.mmdSolveLegIk}
+              onChange={(e) => onUpdateSettings({ mmdSolveLegIk: e.target.checked })}
+            />
+          </label>
+
+          <label className="toggle-row">
+            <div>
+              <span className="toggle-title">Auto-apoyar pies en el suelo (P05)</span>
+              <span className="toggle-desc">
+                Ajusta la altura global usando el percentil 5 de contacto de pies
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={settings.mmdAutoGround}
+              onChange={(e) => onUpdateSettings({ mmdAutoGround: e.target.checked })}
+            />
+          </label>
+        </section>
+      )}
+
       {/* Clip & Naming */}
       <section className="settings-group">
         <div className="group-header">

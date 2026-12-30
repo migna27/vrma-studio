@@ -2,112 +2,32 @@ import * as THREE from 'three';
 import type {
   ExpressionTrackData,
   LoadedAnimationAsset,
+  ParsedVmd,
   SourceBoneInfo,
+  VmdBoneKeyframe,
+  VmdDetectedFeatures,
+  VmdMorphKeyframe,
   VrmExpressionPresetName,
 } from '../../types/vrma';
+import {
+  KNOWN_MMD_BONE_NAMES,
+  MMD_RIG_PRESETS,
+  buildMmdSkeleton,
+} from './vmdSolver';
 
-interface VmdBoneKeyframe {
-  boneName: string;
-  frame: number;
-  position: [number, number, number];
-  rotation: [number, number, number, number];
-  /** Bezier control points (x1, y1, x2, y2) normalized 0..1 for X, Y, Z, R */
-  interpX: [number, number, number, number];
-  interpY: [number, number, number, number];
-  interpZ: [number, number, number, number];
-  interpR: [number, number, number, number];
+export { MMD_RIG_PRESETS } from './vmdSolver';
+export type { ParsedVmd } from '../../types/vrma';
+
+/**
+ * Normalize MMD bone/morph names using Unicode NFKC (converts full-width ASCII/digits/Katakana
+ * such as 上半身２, 左足ＩＫ, 左人指１, ｸﾞﾙｰﾌﾞ into consistent forms) and canonical finger aliases.
+ */
+export function normalizeMmdName(raw: string): string {
+  const nfkc = raw.trim().normalize('NFKC');
+  return nfkc
+    .replace(/^左人差し指([123])$/, '左人指$1')
+    .replace(/^右人差し指([123])$/, '右人指$1');
 }
-
-interface VmdMorphKeyframe {
-  morphName: string;
-  frame: number;
-  weight: number;
-}
-
-export interface ParsedVmd {
-  header: string;
-  modelName: string;
-  boneKeyframes: VmdBoneKeyframe[];
-  morphKeyframes: VmdMorphKeyframe[];
-  maxFrame: number;
-}
-
-/** Standard MMD humanoid skeleton hierarchy in Japanese bone names (in right-handed glTF meters) */
-interface MmdBoneDef {
-  jp: string;
-  parent: string | null;
-  pos: [number, number, number];
-}
-
-const MMD_STANDARD_SKELETON: MmdBoneDef[] = [
-  { jp: '全ての親', parent: null, pos: [0, 0, 0] },
-  { jp: 'センター', parent: '全ての親', pos: [0, 0.92, 0] },
-  { jp: 'グルーブ', parent: 'センター', pos: [0, 0, 0] },
-  { jp: '腰', parent: 'グルーブ', pos: [0, 0, 0] },
-  { jp: '下半身', parent: '腰', pos: [0, 0, 0] },
-  { jp: '上半身', parent: '腰', pos: [0, 0.11, 0] },
-  { jp: '上半身2', parent: '上半身', pos: [0, 0.14, 0] },
-  { jp: '首', parent: '上半身2', pos: [0, 0.20, 0] },
-  { jp: '頭', parent: '首', pos: [0, 0.09, 0] },
-  { jp: '左目', parent: '頭', pos: [0.032, 0.075, 0.08] },
-  { jp: '右目', parent: '頭', pos: [-0.032, 0.075, 0.08] },
-
-  // Legs
-  { jp: '左足', parent: '下半身', pos: [0.095, -0.04, 0] },
-  { jp: '左ひざ', parent: '左足', pos: [0, -0.41, 0] },
-  { jp: '左足首', parent: '左ひざ', pos: [0, -0.40, 0] },
-  { jp: '左つま先', parent: '左足首', pos: [0, -0.05, 0.11] },
-
-  { jp: '右足', parent: '下半身', pos: [-0.095, -0.04, 0] },
-  { jp: '右ひざ', parent: '右足', pos: [0, -0.41, 0] },
-  { jp: '右足首', parent: '右ひざ', pos: [0, -0.40, 0] },
-  { jp: '右つま先', parent: '右足首', pos: [0, -0.05, 0.11] },
-
-  // Arms
-  { jp: '左肩', parent: '上半身2', pos: [0.055, 0.15, 0] },
-  { jp: '左腕', parent: '左肩', pos: [0.11, 0, 0] },
-  { jp: '左ひじ', parent: '左腕', pos: [0.25, 0, 0] },
-  { jp: '左手首', parent: '左ひじ', pos: [0.23, 0, 0] },
-
-  { jp: '右肩', parent: '上半身2', pos: [-0.055, 0.15, 0] },
-  { jp: '右腕', parent: '右肩', pos: [-0.11, 0, 0] },
-  { jp: '右ひじ', parent: '右腕', pos: [-0.25, 0, 0] },
-  { jp: '右手首', parent: '右ひじ', pos: [-0.23, 0, 0] },
-
-  // Left fingers
-  { jp: '左親指０', parent: '左手首', pos: [0.025, -0.01, 0.025] },
-  { jp: '左親指１', parent: '左親指０', pos: [0.022, 0, 0.018] },
-  { jp: '左親指２', parent: '左親指１', pos: [0.018, 0, 0.014] },
-  { jp: '左人指１', parent: '左手首', pos: [0.07, 0, 0.026] },
-  { jp: '左人指２', parent: '左人指１', pos: [0.032, 0, 0] },
-  { jp: '左人指３', parent: '左人指２', pos: [0.022, 0, 0] },
-  { jp: '左中指１', parent: '左手首', pos: [0.074, 0, 0.008] },
-  { jp: '左中指２', parent: '左中指１', pos: [0.035, 0, 0] },
-  { jp: '左中指３', parent: '左中指２', pos: [0.024, 0, 0] },
-  { jp: '左薬指１', parent: '左手首', pos: [0.07, 0, -0.01] },
-  { jp: '左薬指２', parent: '左薬指１', pos: [0.032, 0, 0] },
-  { jp: '左薬指３', parent: '左薬指２', pos: [0.022, 0, 0] },
-  { jp: '左小指１', parent: '左手首', pos: [0.064, 0, -0.026] },
-  { jp: '左小指２', parent: '左小指１', pos: [0.026, 0, 0] },
-  { jp: '左小指３', parent: '左小指２', pos: [0.018, 0, 0] },
-
-  // Right fingers
-  { jp: '右親指０', parent: '右手首', pos: [-0.025, -0.01, 0.025] },
-  { jp: '右親指１', parent: '右親指０', pos: [-0.022, 0, 0.018] },
-  { jp: '右親指２', parent: '右親指１', pos: [-0.018, 0, 0.014] },
-  { jp: '右人指１', parent: '右手首', pos: [-0.07, 0, 0.026] },
-  { jp: '右人指２', parent: '右人指１', pos: [-0.032, 0, 0] },
-  { jp: '右人指３', parent: '右人指２', pos: [-0.022, 0, 0] },
-  { jp: '右中指１', parent: '右手首', pos: [-0.074, 0, 0.008] },
-  { jp: '右中指２', parent: '右中指１', pos: [-0.035, 0, 0] },
-  { jp: '右中指３', parent: '右中指２', pos: [-0.024, 0, 0] },
-  { jp: '右薬指１', parent: '右手首', pos: [-0.07, 0, -0.01] },
-  { jp: '右薬指２', parent: '右薬指１', pos: [-0.032, 0, 0] },
-  { jp: '右薬指３', parent: '右薬指２', pos: [-0.022, 0, 0] },
-  { jp: '右小指１', parent: '右手首', pos: [-0.064, 0, -0.026] },
-  { jp: '右小指２', parent: '右小指１', pos: [-0.026, 0, 0] },
-  { jp: '右小指３', parent: '右小指２', pos: [-0.018, 0, 0] },
-];
 
 const MMD_MORPH_TO_VRM_PRESET: Record<string, VrmExpressionPresetName> = {
   'あ': 'aa',
@@ -117,9 +37,9 @@ const MMD_MORPH_TO_VRM_PRESET: Record<string, VrmExpressionPresetName> = {
   'お': 'oh',
   'まばたき': 'blink',
   'ウィンク': 'blinkLeft',
-  'ウィンク２': 'blinkLeft',
+  'ウィンク2': 'blinkLeft',
   'ウィンク右': 'blinkRight',
-  'ｳｨﾝｸ２右': 'blinkRight',
+  'ウィンク2右': 'blinkRight',
   '笑い': 'happy',
   'にこり': 'happy',
   '怒り': 'angry',
@@ -143,26 +63,8 @@ function decodeShiftJis(bytes: Uint8Array): string {
 }
 
 /**
- * Evaluate VMD cubic Bezier easing curve at normalized x in [0, 1].
- */
-function evalVmdBezier(x: number, x1: number, y1: number, x2: number, y2: number): number {
-  if (x <= 0) return 0;
-  if (x >= 1) return 1;
-  // Newton-Raphson for t given B_x(t) = x
-  let t = x;
-  for (let i = 0; i < 6; i++) {
-    const mt = 1 - t;
-    const bx = 3 * mt * mt * t * x1 + 3 * mt * t * t * x2 + t * t * t;
-    const dbx = 3 * mt * mt * x1 + 6 * mt * t * (x2 - x1) + 3 * t * t * (1 - x2);
-    if (Math.abs(dbx) < 1e-6) break;
-    t = Math.max(0, Math.min(1, t - (bx - x) / dbx));
-  }
-  const mt = 1 - t;
-  return 3 * mt * mt * t * y1 + 3 * mt * t * t * y2 + t * t * t;
-}
-
-/**
- * Parse a binary Vocaloid Motion Data (.vmd) buffer.
+ * Parse a binary Vocaloid Motion Data (.vmd) buffer preserving raw MMD units
+ * and NFKC-normalized bone/morph names for direct solver evaluation.
  */
 export function parseVmdBinary(buffer: ArrayBuffer): ParsedVmd {
   const bytes = new Uint8Array(buffer);
@@ -188,10 +90,12 @@ export function parseVmdBinary(buffer: ArrayBuffer): ParsedVmd {
   offset += 4;
 
   const boneKeyframes: VmdBoneKeyframe[] = [];
+  const presentBoneNames = new Set<string>();
   let maxFrame = 0;
 
   for (let i = 0; i < boneCount && offset + 111 <= bytes.byteLength; i++) {
-    const boneName = decodeShiftJis(bytes.subarray(offset, offset + 15));
+    const rawBoneName = decodeShiftJis(bytes.subarray(offset, offset + 15));
+    const boneName = normalizeMmdName(rawBoneName);
     offset += 15;
     const frame = view.getUint32(offset, true);
     offset += 4;
@@ -239,16 +143,19 @@ export function parseVmdBinary(buffer: ArrayBuffer): ParsedVmd {
     ];
     offset += 64;
 
-    boneKeyframes.push({
-      boneName,
-      frame,
-      position: [px, py, pz],
-      rotation: [rx, ry, rz, rw],
-      interpX,
-      interpY,
-      interpZ,
-      interpR,
-    });
+    if (boneName) {
+      presentBoneNames.add(boneName);
+      boneKeyframes.push({
+        boneName,
+        frame,
+        position: [px, py, pz],
+        rotation: [rx, ry, rz, rw],
+        interpX,
+        interpY,
+        interpZ,
+        interpR,
+      });
+    }
   }
 
   // Morph / expression keyframes (23 bytes each)
@@ -257,41 +164,51 @@ export function parseVmdBinary(buffer: ArrayBuffer): ParsedVmd {
     const morphCount = view.getUint32(offset, true);
     offset += 4;
     for (let i = 0; i < morphCount && offset + 23 <= bytes.byteLength; i++) {
-      const morphName = decodeShiftJis(bytes.subarray(offset, offset + 15));
+      const rawMorphName = decodeShiftJis(bytes.subarray(offset, offset + 15));
+      const morphName = normalizeMmdName(rawMorphName);
       offset += 15;
       const frame = view.getUint32(offset, true);
       offset += 4;
       if (frame > maxFrame) maxFrame = frame;
       const weight = view.getFloat32(offset, true);
       offset += 4;
-      morphKeyframes.push({ morphName, frame, weight });
+      if (morphName) {
+        morphKeyframes.push({ morphName, frame, weight });
+      }
     }
   }
 
-  return { header, modelName, boneKeyframes, morphKeyframes, maxFrame };
+  const ignoredBones = Array.from(presentBoneNames).filter(
+    (name) => !KNOWN_MMD_BONE_NAMES.has(name),
+  );
+
+  const detectedFeatures: VmdDetectedFeatures = {
+    hasLegIk:
+      presentBoneNames.has('左足IK') ||
+      presentBoneNames.has('右足IK') ||
+      presentBoneNames.has('左足IK親') ||
+      presentBoneNames.has('右足IK親'),
+    hasGroove: presentBoneNames.has('グルーブ'),
+    hasTwistBones:
+      presentBoneNames.has('左腕捩') ||
+      presentBoneNames.has('右腕捩') ||
+      presentBoneNames.has('左手捩') ||
+      presentBoneNames.has('右手捩'),
+    hasShoulderP: presentBoneNames.has('左肩P') || presentBoneNames.has('右肩P'),
+    hasUpperBody2: presentBoneNames.has('上半身2'),
+    hasEyes:
+      presentBoneNames.has('両目') ||
+      presentBoneNames.has('左目') ||
+      presentBoneNames.has('右目'),
+    ignoredBones,
+  };
+
+  return { header, modelName, boneKeyframes, morphKeyframes, maxFrame, detectedFeatures };
 }
 
 /**
- * Convert MMD (left-handed, facing -Z) quaternion to glTF/VRM 1.0 (right-handed, facing +Z).
- * In MMD -> VRM 1.0: X -> -X, Y -> Y, Z -> Z (Wait: MMD is Left-Handed with +X = character's left, +Y = up, -Z = forward;
- * glTF/VRM 1.0 is Right-Handed with +X = character's left, +Y = up, +Z = forward -> mirroring Z axis!).
- * Mirroring Z: position (x, y, -z) and quaternion (-qx, -qy, qz, qw).
- */
-function mmdPosToGltf(p: [number, number, number]): [number, number, number] {
-  // MMD 1 unit ≈ 0.08 meters
-  const MMD_SCALE = 0.08;
-  return [p[0] * MMD_SCALE, p[1] * MMD_SCALE, -p[2] * MMD_SCALE];
-}
-
-function mmdQuatToGltf(q: [number, number, number, number]): THREE.Quaternion {
-  const len = Math.hypot(q[0], q[1], q[2], q[3]);
-  if (len < 1e-6) return new THREE.Quaternion();
-  return new THREE.Quaternion(-q[0] / len, -q[1] / len, q[2] / len, q[3] / len).normalize();
-}
-
-/**
- * Load a VMD buffer into a standard LoadedAnimationAsset with reconstructed MMD skeleton
- * and 30fps Bezier-evaluated bone & expression tracks.
+ * Load a VMD buffer into a LoadedAnimationAsset backed by the full MMD hierarchy
+ * and raw `vmdData` evaluated directly by `VmdRigEvaluator` during VRMA export.
  */
 export function loadVmdAsAsset(fileName: string, buffer: ArrayBuffer): LoadedAnimationAsset {
   const parsed = parseVmdBinary(buffer);
@@ -299,23 +216,15 @@ export function loadVmdAsAsset(fileName: string, buffer: ArrayBuffer): LoadedAni
   const totalFrames = Math.max(parsed.maxFrame, 1);
   const duration = totalFrames / fps;
 
-  // Build standard MMD skeleton
-  const root = new THREE.Group();
-  root.name = 'MMD_Root';
-  const nodeMap = new Map<string, THREE.Object3D>();
-  const boneMeta = new Map<string, { parentName: string | null; depth: number; hasRot: boolean; hasPos: boolean }>();
+  const { root, nodeMap, defs } = buildMmdSkeleton(MMD_RIG_PRESETS.tda);
+  const boneMeta = new Map<
+    string,
+    { parentName: string | null; depth: number; hasRot: boolean; hasPos: boolean }
+  >();
 
-  const knownDefs = new Map(MMD_STANDARD_SKELETON.map((d) => [d.jp, d]));
-
-  // Add standard MMD bones
-  for (const def of MMD_STANDARD_SKELETON) {
-    const bone = new THREE.Bone();
-    bone.name = def.jp;
-    bone.position.set(def.pos[0], def.pos[1], def.pos[2]);
-    const parent = def.parent ? nodeMap.get(def.parent) ?? root : root;
-    parent.add(bone);
-    nodeMap.set(def.jp, bone);
-    const parentDepth = def.parent && boneMeta.has(def.parent) ? boneMeta.get(def.parent)!.depth : -1;
+  for (const def of defs) {
+    const parentDepth =
+      def.parent && boneMeta.has(def.parent) ? boneMeta.get(def.parent)!.depth : -1;
     boneMeta.set(def.jp, {
       parentName: def.parent,
       depth: parentDepth + 1,
@@ -324,121 +233,38 @@ export function loadVmdAsAsset(fileName: string, buffer: ArrayBuffer): LoadedAni
     });
   }
 
-  // Group bone keyframes by boneName
-  const byBone = new Map<string, VmdBoneKeyframe[]>();
+  // Mark tracks & add any extra unknown VMD bones to root so they show up in the inspector
   for (const kf of parsed.boneKeyframes) {
-    let list = byBone.get(kf.boneName);
-    if (!list) {
-      list = [];
-      byBone.set(kf.boneName, list);
-    }
-    list.push(kf);
-  }
-
-  // Ensure any extra bones present in VMD exist as nodes
-  for (const boneName of byBone.keys()) {
-    if (!nodeMap.has(boneName)) {
+    if (!nodeMap.has(kf.boneName)) {
       const extra = new THREE.Bone();
-      extra.name = boneName;
+      extra.name = kf.boneName;
       root.add(extra);
-      nodeMap.set(boneName, extra);
-      boneMeta.set(boneName, { parentName: null, depth: 0, hasRot: false, hasPos: false });
+      nodeMap.set(kf.boneName, extra);
+      boneMeta.set(kf.boneName, { parentName: null, depth: 0, hasRot: false, hasPos: false });
+    }
+    const meta = boneMeta.get(kf.boneName)!;
+    meta.hasRot = true;
+    if (Math.abs(kf.position[0]) + Math.abs(kf.position[1]) + Math.abs(kf.position[2]) > 1e-4) {
+      meta.hasPos = true;
     }
   }
 
-  const tracks: THREE.KeyframeTrack[] = [];
-
-  for (const [boneName, keyframes] of byBone.entries()) {
-    keyframes.sort((a, b) => a.frame - b.frame);
-    // Deduplicate same frame (keep last)
-    const dedup: VmdBoneKeyframe[] = [];
-    for (const kf of keyframes) {
-      if (dedup.length > 0 && dedup[dedup.length - 1].frame === kf.frame) {
-        dedup[dedup.length - 1] = kf;
-      } else {
-        dedup.push(kf);
-      }
+  // Mark synthesized targets as animated so bone auto-mapping prioritizes them cleanly
+  if (
+    parsed.detectedFeatures.hasLegIk ||
+    boneMeta.get('センター')?.hasPos ||
+    boneMeta.get('グルーブ')?.hasPos
+  ) {
+    const lowerMeta = boneMeta.get('下半身');
+    if (lowerMeta) {
+      lowerMeta.hasPos = true;
+      lowerMeta.hasRot = true;
     }
-
-    const meta = boneMeta.get(boneName)!;
-    const def = knownDefs.get(boneName);
-    const restPos = def ? def.pos : [0, 0, 0];
-
-    // Sample at 30fps using VMD Bezier curves for smooth accurate playback
-    const sampleCount = Math.min(totalFrames + 1, 6000);
-    const times = new Float32Array(sampleCount);
-    const rotValues = new Float32Array(sampleCount * 4);
-    const posValues = new Float32Array(sampleCount * 3);
-
-    let hasNonZeroPos = false;
-    let hasNonIdentityRot = false;
-    let segIdx = 0;
-
-    const qA = new THREE.Quaternion();
-    const qB = new THREE.Quaternion();
-    const qOut = new THREE.Quaternion();
-
-    for (let f = 0; f < sampleCount; f++) {
-      const framePos = sampleCount === totalFrames + 1 ? f : (f / (sampleCount - 1)) * totalFrames;
-      times[f] = framePos / fps;
-
-      while (segIdx + 1 < dedup.length && dedup[segIdx + 1].frame <= framePos) {
-        segIdx++;
-      }
-
-      const k0 = dedup[segIdx];
-      const k1 = segIdx + 1 < dedup.length ? dedup[segIdx + 1] : k0;
-
-      if (k0 === k1 || framePos <= k0.frame) {
-        const p = mmdPosToGltf(k0.position);
-        const q = mmdQuatToGltf(k0.rotation);
-        posValues[f * 3 + 0] = restPos[0] + p[0];
-        posValues[f * 3 + 1] = restPos[1] + p[1];
-        posValues[f * 3 + 2] = restPos[2] + p[2];
-        rotValues[f * 4 + 0] = q.x;
-        rotValues[f * 4 + 1] = q.y;
-        rotValues[f * 4 + 2] = q.z;
-        rotValues[f * 4 + 3] = q.w;
-        if (Math.abs(p[0]) + Math.abs(p[1]) + Math.abs(p[2]) > 1e-4) hasNonZeroPos = true;
-        if (Math.abs(q.w) < 0.9999) hasNonIdentityRot = true;
-      } else {
-        const u = (framePos - k0.frame) / (k1.frame - k0.frame);
-        const tx = evalVmdBezier(u, ...k1.interpX);
-        const ty = evalVmdBezier(u, ...k1.interpY);
-        const tz = evalVmdBezier(u, ...k1.interpZ);
-        const tr = evalVmdBezier(u, ...k1.interpR);
-
-        const p0 = mmdPosToGltf(k0.position);
-        const p1 = mmdPosToGltf(k1.position);
-        const px = p0[0] + (p1[0] - p0[0]) * tx;
-        const py = p0[1] + (p1[1] - p0[1]) * ty;
-        const pz = p0[2] + (p1[2] - p0[2]) * tz;
-
-        posValues[f * 3 + 0] = restPos[0] + px;
-        posValues[f * 3 + 1] = restPos[1] + py;
-        posValues[f * 3 + 2] = restPos[2] + pz;
-
-        qA.copy(mmdQuatToGltf(k0.rotation));
-        qB.copy(mmdQuatToGltf(k1.rotation));
-        qOut.slerpQuaternions(qA, qB, tr);
-
-        rotValues[f * 4 + 0] = qOut.x;
-        rotValues[f * 4 + 1] = qOut.y;
-        rotValues[f * 4 + 2] = qOut.z;
-        rotValues[f * 4 + 3] = qOut.w;
-
-        if (Math.abs(px) + Math.abs(py) + Math.abs(pz) > 1e-4) hasNonZeroPos = true;
-        if (Math.abs(qOut.w) < 0.9999) hasNonIdentityRot = true;
-      }
-    }
-
-    if (hasNonIdentityRot || dedup.length > 0) {
-      tracks.push(new THREE.QuaternionKeyframeTrack(`${boneName}.quaternion`, times, rotValues));
-      meta.hasRot = true;
-    }
-    if (hasNonZeroPos) {
-      tracks.push(new THREE.VectorKeyframeTrack(`${boneName}.position`, times, posValues));
-      meta.hasPos = true;
+  }
+  if (parsed.detectedFeatures.hasLegIk) {
+    for (const b of ['左足', '左ひざ', '左足首', '右足', '右ひざ', '右足首']) {
+      const m = boneMeta.get(b);
+      if (m) m.hasRot = true;
     }
   }
 
@@ -471,7 +297,7 @@ export function loadVmdAsAsset(fileName: string, buffer: ArrayBuffer): LoadedAni
   }
 
   const clipName = fileName.replace(/\.vmd$/i, '');
-  const clip = new THREE.AnimationClip(clipName, duration, tracks);
+  const clip = new THREE.AnimationClip(clipName, duration, []);
 
   const bones: SourceBoneInfo[] = Array.from(boneMeta.entries()).map(([name, info]) => ({
     name,
@@ -491,10 +317,12 @@ export function loadVmdAsAsset(fileName: string, buffer: ArrayBuffer): LoadedAni
     bones,
     clips: [{ id: 'clip-0', name: clipName, duration, clip, expressions }],
     detectedRig: 'MMD (VMD)',
-    suggestedUnitScale: 1.0, // Already converted to meters
+    suggestedUnitScale: 0.08,
+    vmdData: parsed,
     metadata: {
       modelo: parsed.modelName || 'Desconocido',
       fotogramas: String(totalFrames),
+      legIK: parsed.detectedFeatures.hasLegIk ? 'Sí' : 'No',
       expresiones: String(expressions.length),
     },
   };

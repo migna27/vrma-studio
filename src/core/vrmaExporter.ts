@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { FINGER_BONES, REQUIRED_VRM_BONES, VRM_BONE_MAP, VRM_HUMANOID_BONES } from './humanoidSchema';
+import { VmdRigEvaluator, resolveMmdRigProportions } from './parsers/vmdSolver';
 import type {
   BoneMapping,
   ExportSettings,
   LoadedAnimationAsset,
   LoadedAnimationClip,
+  VrmAvatarProportions,
   VrmaExportResult,
   VrmHumanoidBoneName,
 } from '../types/vrma';
@@ -213,6 +215,7 @@ export function exportToVrma(
   clipData: LoadedAnimationClip,
   mapping: BoneMapping,
   settings: ExportSettings,
+  vrmProportions?: VrmAvatarProportions | null,
 ): VrmaExportResult {
   const warnings: string[] = [];
 
@@ -226,9 +229,12 @@ export function exportToVrma(
     }
   }
 
-  // Filter active mapped humanoid bones
+  // Filter active mapped humanoid bones.
+  // Per official VRMC_vrm_animation 1.0 spec, leftEye and rightEye MUST NOT be in humanoid.humanBones;
+  // they are exported via the top-level `lookAt` property instead.
   const mappedBones: VrmHumanoidBoneName[] = [];
   for (const spec of VRM_HUMANOID_BONES) {
+    if (spec.name === 'leftEye' || spec.name === 'rightEye') continue;
     if (!settings.includeFingers && FINGER_BONES.has(spec.name)) continue;
     const srcName = mapping[spec.name];
     if (srcName && asset.nodeMap.has(srcName)) {
@@ -249,8 +255,23 @@ export function exportToVrma(
     .map((s) => s.name)
     .filter((name) => exportedBoneSet.has(name));
 
-  // Preserve original rest pose
+  // Preserve original rest pose so we always leave asset.root untouched
   const restSnapshot = snapshotTransforms(asset.root);
+
+  const isVmdDirect = asset.format === 'vmd' && Boolean(asset.vmdData);
+  const vmdEvaluator = isVmdDirect
+    ? new VmdRigEvaluator(asset.vmdData!, asset.nodeMap, asset.root, {
+        unitScale: settings.unitScale,
+        armAngleDeg: settings.mmdArmAngleDeg,
+        solveLegIk: settings.mmdSolveLegIk,
+        proportions: resolveMmdRigProportions(
+          settings.mmdRigPreset,
+          settings.mmdLegScale,
+          vrmProportions,
+        ),
+      })
+    : null;
+
   asset.root.updateMatrixWorld(true);
 
   // Measure rest world rotations and rest hips world position
@@ -268,12 +289,42 @@ export function exportToVrma(
     restWorldRotInv.set(boneName, q.clone().invert());
   }
 
+  // Resolve LookAt eye gaze source nodes (prefer 両目 for VMD, fallback to leftEye/rightEye)
+  const bothEyesObj =
+    isVmdDirect && asset.vmdData!.detectedFeatures.hasEyes && asset.nodeMap.has('両目')
+      ? asset.nodeMap.get('両目')!
+      : null;
+  const leftEyeObj =
+    mapping.leftEye && asset.nodeMap.has(mapping.leftEye)
+      ? asset.nodeMap.get(mapping.leftEye)!
+      : isVmdDirect
+        ? asset.nodeMap.get('左目') ?? null
+        : null;
+  const rightEyeObj =
+    mapping.rightEye && asset.nodeMap.has(mapping.rightEye)
+      ? asset.nodeMap.get(mapping.rightEye)!
+      : isVmdDirect
+        ? asset.nodeMap.get('右目') ?? null
+        : null;
+
+  const restEyeRotInv = new Map<THREE.Object3D, THREE.Quaternion>();
+  for (const eyeObj of [bothEyesObj, leftEyeObj, rightEyeObj]) {
+    if (eyeObj && !restEyeRotInv.has(eyeObj)) {
+      eyeObj.matrixWorld.decompose(tmpPos, tmpQuat, tmpScale);
+      restEyeRotInv.set(eyeObj, tmpQuat.clone().normalize().invert());
+    }
+  }
+  const hasEyeSource = Boolean(bothEyesObj || leftEyeObj || rightEyeObj);
+
   const hipsSrcObj = asset.nodeMap.get(mapping.hips)!;
   const restHipsWorldPos = new THREE.Vector3();
   hipsSrcObj.getWorldPosition(restHipsWorldPos);
 
+  // VmdRigEvaluator already positions skeleton in meters; other loaders use settings.unitScale
+  const positionScale = isVmdDirect ? 1.0 : settings.unitScale;
+
   // Determine a valid positive rest hips Y height in meters (> 0.001 per VRMA 1.0 spec)
-  let restHipsY = restHipsWorldPos.y * settings.unitScale;
+  let restHipsY = restHipsWorldPos.y * positionScale;
   if (!Number.isFinite(restHipsY) || restHipsY < 0.25 || restHipsY > 2.5) {
     restHipsY = 0.92;
   }
@@ -282,7 +333,10 @@ export function exportToVrma(
   // Compute time window & sampling grid
   const rawDuration = Math.max(clipData.duration, 1 / Math.max(settings.fps, 1));
   const startTime = Math.max(0, Math.min(settings.startTime, rawDuration));
-  const endTime = Math.max(startTime + 1 / Math.max(settings.fps, 1), Math.min(settings.endTime, rawDuration));
+  const endTime = Math.max(
+    startTime + 1 / Math.max(settings.fps, 1),
+    Math.min(settings.endTime, rawDuration),
+  );
   const trimmedDuration = Math.max(endTime - startTime, 0.0333);
   const fps = Math.max(10, Math.min(120, Math.round(settings.fps)));
   const frameCount = Math.max(2, Math.round(trimmedDuration * fps) + 1);
@@ -298,6 +352,9 @@ export function exportToVrma(
   for (const boneName of mappedBones) {
     boneRotData.set(boneName, new Float32Array(frameCount * 4));
   }
+  const lookAtRotData = hasEyeSource ? new Float32Array(frameCount * 4) : null;
+  let lookAtHasMotion = false;
+  const footDeltas: number[] = vmdEvaluator ? new Array<number>(frameCount) : [];
 
   // Find nearest mapped humanoid ancestor for each mapped bone
   const mappedParent = new Map<VrmHumanoidBoneName, VrmHumanoidBoneName | null>();
@@ -309,23 +366,35 @@ export function exportToVrma(
     mappedParent.set(boneName, curr ?? null);
   }
 
-  // Sample animation via Three.js AnimationMixer
-  const mixer = new THREE.AnimationMixer(asset.root);
-  const action = mixer.clipAction(clipData.clip);
-  action.play();
+  // Sample animation via VmdRigEvaluator (VMD) or Three.js AnimationMixer (FBX/BVH/GLB/Sample)
+  const mixer = vmdEvaluator ? null : new THREE.AnimationMixer(asset.root);
+  if (mixer) {
+    const action = mixer.clipAction(clipData.clip);
+    action.play();
+  }
 
   const animWorldDelta = new Map<VrmHumanoidBoneName, THREE.Quaternion>();
   const qAnim = new THREE.Quaternion();
   const qLocal = new THREE.Quaternion();
   const qPrev = new THREE.Quaternion();
   const qInvParent = new THREE.Quaternion();
+  const qEyeA = new THREE.Quaternion();
+  const qEyeB = new THREE.Quaternion();
   const pAnim = new THREE.Vector3();
 
   try {
     for (let f = 0; f < frameCount; f++) {
       const sampleT = Math.min(startTime + times[f], rawDuration);
-      mixer.setTime(sampleT);
-      asset.root.updateMatrixWorld(true);
+      if (vmdEvaluator) {
+        const footSample = vmdEvaluator.evaluateAtTime(sampleT);
+        footDeltas[f] = Math.min(
+          footSample.leftFootY - footSample.restAnkleY,
+          footSample.rightFootY - footSample.restAnkleY,
+        );
+      } else {
+        mixer!.setTime(sampleT);
+        asset.root.updateMatrixWorld(true);
+      }
 
       // 1. Compute world delta rotation for every mapped bone
       for (const boneName of mappedBones) {
@@ -359,7 +428,12 @@ export function exportToVrma(
         const arr = boneRotData.get(boneName)!;
         // Maintain quaternion hemisphere continuity for clean slerp playback
         if (f > 0) {
-          qPrev.set(arr[(f - 1) * 4], arr[(f - 1) * 4 + 1], arr[(f - 1) * 4 + 2], arr[(f - 1) * 4 + 3]);
+          qPrev.set(
+            arr[(f - 1) * 4],
+            arr[(f - 1) * 4 + 1],
+            arr[(f - 1) * 4 + 2],
+            arr[(f - 1) * 4 + 3],
+          );
           if (qPrev.dot(qLocal) < 0) {
             qLocal.set(-qLocal.x, -qLocal.y, -qLocal.z, -qLocal.w);
           }
@@ -371,11 +445,69 @@ export function exportToVrma(
         arr[f * 4 + 3] = qLocal.w;
       }
 
-      // 3. Hips absolute position in VRM T-pose meters
+      // 3. Optional LookAt eye gaze rotation relative to head bone
+      if (lookAtRotData) {
+        const headDelta = animWorldDelta.get('head');
+        const computeEyeDelta = (eyeObj: THREE.Object3D, out: THREE.Quaternion) => {
+          eyeObj.matrixWorld.decompose(tmpPos, qAnim, tmpScale);
+          qAnim.normalize();
+          out.copy(qAnim).multiply(restEyeRotInv.get(eyeObj)!).normalize();
+          if (settings.rotateY180) {
+            out.set(-out.x, out.y, -out.z, out.w);
+          }
+          if (headDelta) {
+            qInvParent.copy(headDelta).invert();
+            out.premultiply(qInvParent).normalize();
+          }
+        };
+
+        // Prefer 両目 if it carries non-identity rotation, otherwise blend left/right eyes
+        let usedEye = false;
+        if (bothEyesObj) {
+          computeEyeDelta(bothEyesObj, qLocal);
+          if (1 - Math.abs(qLocal.w) > 1e-5) usedEye = true;
+        }
+        if (!usedEye) {
+          if (leftEyeObj && rightEyeObj) {
+            computeEyeDelta(leftEyeObj, qEyeA);
+            computeEyeDelta(rightEyeObj, qEyeB);
+            if (qEyeA.dot(qEyeB) < 0) qEyeB.set(-qEyeB.x, -qEyeB.y, -qEyeB.z, -qEyeB.w);
+            qLocal.slerpQuaternions(qEyeA, qEyeB, 0.5).normalize();
+          } else if (leftEyeObj) {
+            computeEyeDelta(leftEyeObj, qLocal);
+          } else if (rightEyeObj) {
+            computeEyeDelta(rightEyeObj, qLocal);
+          } else {
+            qLocal.identity();
+          }
+        }
+
+        if (f > 0) {
+          qPrev.set(
+            lookAtRotData[(f - 1) * 4],
+            lookAtRotData[(f - 1) * 4 + 1],
+            lookAtRotData[(f - 1) * 4 + 2],
+            lookAtRotData[(f - 1) * 4 + 3],
+          );
+          if (qPrev.dot(qLocal) < 0) {
+            qLocal.set(-qLocal.x, -qLocal.y, -qLocal.z, -qLocal.w);
+          }
+        }
+        if (1 - Math.abs(qLocal.w) > 1e-5) {
+          lookAtHasMotion = true;
+        }
+
+        lookAtRotData[f * 4 + 0] = qLocal.x;
+        lookAtRotData[f * 4 + 1] = qLocal.y;
+        lookAtRotData[f * 4 + 2] = qLocal.z;
+        lookAtRotData[f * 4 + 3] = qLocal.w;
+      }
+
+      // 4. Hips absolute position in VRM T-pose meters
       hipsSrcObj.getWorldPosition(pAnim);
-      let dx = (pAnim.x - restHipsWorldPos.x) * settings.unitScale;
-      let dy = (pAnim.y - restHipsWorldPos.y) * settings.unitScale;
-      let dz = (pAnim.z - restHipsWorldPos.z) * settings.unitScale;
+      let dx = (pAnim.x - restHipsWorldPos.x) * positionScale;
+      let dy = (pAnim.y - restHipsWorldPos.y) * positionScale;
+      let dz = (pAnim.z - restHipsWorldPos.z) * positionScale;
 
       if (settings.rotateY180) {
         dx = -dx;
@@ -394,8 +526,20 @@ export function exportToVrma(
       hipsTransData[f * 3 + 2] = dz;
     }
   } finally {
-    mixer.stopAllAction();
+    mixer?.stopAllAction();
     restoreTransforms(restSnapshot, asset.root);
+  }
+
+  // Optional 5th-percentile auto-grounding for MMD dances so feet stay grounded
+  if (isVmdDirect && settings.mmdAutoGround && !settings.lockHipsY && footDeltas.length > 0) {
+    const sorted = [...footDeltas].sort((a, b) => a - b);
+    const p05 = sorted[Math.floor(sorted.length * 0.05)];
+    const groundShift = THREE.MathUtils.clamp(p05, -0.5, 0.5);
+    if (Math.abs(groundShift) > 0.005) {
+      for (let f = 0; f < frameCount; f++) {
+        hipsTransData[f * 3 + 1] -= groundShift;
+      }
+    }
   }
 
   // Optional seamless loop blending on the final ~15% of frames
@@ -506,6 +650,25 @@ export function exportToVrma(
     });
   }
 
+  // Optional LookAt node & rotation channel (VRMA 1.0: eyes are exported via lookAt, not humanoid.humanBones)
+  let lookAtNodeIdx: number | null = null;
+  if (lookAtRotData && lookAtHasMotion) {
+    lookAtNodeIdx = nodes.length;
+    nodes.push({
+      name: 'lookAt',
+      translation: [0, 0, 0],
+      rotation: [0, 0, 0, 1],
+    });
+    rootSceneNodes.push(lookAtNodeIdx);
+
+    const lookAtAccessor = bin.appendFloatArray(lookAtRotData, 'VEC4');
+    samplers.push({ input: timeAccessor, interpolation: 'LINEAR', output: lookAtAccessor });
+    channels.push({
+      sampler: samplers.length - 1,
+      target: { node: lookAtNodeIdx, path: 'rotation' },
+    });
+  }
+
   // Optional facial expression nodes & channels (VRMA 1.0: X component of translation = weight in [0, 1])
   const presetExprExt: Record<string, { node: number }> = {};
   const customExprExt: Record<string, { node: number }> = {};
@@ -564,6 +727,13 @@ export function exportToVrma(
     },
   };
 
+  if (lookAtNodeIdx !== null) {
+    vrmaExtension.lookAt = {
+      node: lookAtNodeIdx,
+      offsetFromHeadBone: [0.0, 0.06, 0.0],
+    };
+  }
+
   if (expressionCount > 0) {
     const expressionsObj: Record<string, unknown> = {};
     if (Object.keys(presetExprExt).length > 0) expressionsObj.preset = presetExprExt;
@@ -612,6 +782,7 @@ export function exportToVrma(
     frameCount,
     mappedBonesCount: mappedBones.length,
     expressionCount,
+    hasLookAt: lookAtNodeIdx !== null,
     warnings,
   };
 }

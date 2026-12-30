@@ -1,11 +1,16 @@
 import React from 'react';
 import { CheckCircle2, AlertTriangle, FileCode2, Layers } from 'lucide-react';
-import type { LoadedAnimationAsset, VrmaExportResult } from '../types/vrma';
+import type { LoadedAnimationAsset, VrmAvatarProportions, VrmaExportResult } from '../types/vrma';
 
 interface InspectorSummaryPanelProps {
   asset: LoadedAnimationAsset | null;
   exportPreview: VrmaExportResult | null;
-  vrmInfo: { title: string; version: string; expressions: string[] } | null;
+  vrmInfo: {
+    title: string;
+    version: string;
+    expressions: string[];
+    proportions?: VrmAvatarProportions;
+  } | null;
 }
 
 function formatBytes(bytes: number): string {
@@ -19,6 +24,8 @@ export const InspectorSummaryPanel: React.FC<InspectorSummaryPanelProps> = ({
   exportPreview,
   vrmInfo,
 }) => {
+  const ignoredMmdBones = asset?.vmdData?.detectedFeatures.ignoredBones ?? [];
+
   return (
     <div className="panel-stack settings-scroll">
       <section className="settings-group">
@@ -57,6 +64,12 @@ export const InspectorSummaryPanel: React.FC<InspectorSummaryPanelProps> = ({
               <span>Expresiones faciales</span>
               <span className="mono">{exportPreview.expressionCount}</span>
             </div>
+            {exportPreview.hasLookAt && (
+              <div className="kv-row">
+                <span>Mirada ocular (LookAt)</span>
+                <span className="mono">Activa (lookAt)</span>
+              </div>
+            )}
           </div>
         ) : (
           <div className="empty-inline">
@@ -82,6 +95,10 @@ export const InspectorSummaryPanel: React.FC<InspectorSummaryPanelProps> = ({
           <li className="ok">
             <CheckCircle2 size={13} />
             <span>Traslación restringida exclusivamente al hueso hips</span>
+          </li>
+          <li className="ok">
+            <CheckCircle2 size={13} />
+            <span>Ojos exportados vía LookAt (sin leftEye/rightEye en humanBones)</span>
           </li>
           <li className="ok">
             <CheckCircle2 size={13} />
@@ -131,11 +148,25 @@ export const InspectorSummaryPanel: React.FC<InspectorSummaryPanelProps> = ({
               <span>Nodos detectados</span>
               <span className="mono">{asset.bones.length}</span>
             </div>
+            {ignoredMmdBones.length > 0 && (
+              <div className="kv-row" title={ignoredMmdBones.join(', ')}>
+                <span>Huesos MMD omitidos</span>
+                <span className="mono">{ignoredMmdBones.length}</span>
+              </div>
+            )}
             {vrmInfo && (
               <div className="kv-row">
                 <span>Avatar en prueba</span>
                 <span className="truncate">
                   {vrmInfo.title} ({vrmInfo.version})
+                </span>
+              </div>
+            )}
+            {vrmInfo?.proportions && (
+              <div className="kv-row">
+                <span>Estatura / piernas</span>
+                <span className="mono">
+                  {vrmInfo.proportions.totalHeight.toFixed(2)} m / {vrmInfo.proportions.legLength.toFixed(2)} m
                 </span>
               </div>
             )}

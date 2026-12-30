@@ -116,6 +116,56 @@ export interface LoadedAnimationClip {
   expressions: ExpressionTrackData[];
 }
 
+export type MmdRigPreset = 'tda' | 'animasa' | 'tall' | 'chibi' | 'vrm';
+
+export interface VrmAvatarProportions {
+  hipsHeight: number;
+  upperLegHeight: number;
+  thighLength: number;
+  shinLength: number;
+  ankleHeight: number;
+  legLength: number;
+  hipHalfWidth: number;
+  totalHeight: number;
+}
+
+export interface VmdBoneKeyframe {
+  boneName: string;
+  frame: number;
+  position: [number, number, number];
+  rotation: [number, number, number, number];
+  /** Bezier control points (x1, y1, x2, y2) normalized 0..1 for X, Y, Z, R */
+  interpX: [number, number, number, number];
+  interpY: [number, number, number, number];
+  interpZ: [number, number, number, number];
+  interpR: [number, number, number, number];
+}
+
+export interface VmdMorphKeyframe {
+  morphName: string;
+  frame: number;
+  weight: number;
+}
+
+export interface VmdDetectedFeatures {
+  hasLegIk: boolean;
+  hasGroove: boolean;
+  hasTwistBones: boolean;
+  hasShoulderP: boolean;
+  hasUpperBody2: boolean;
+  hasEyes: boolean;
+  ignoredBones: string[];
+}
+
+export interface ParsedVmd {
+  header: string;
+  modelName: string;
+  boneKeyframes: VmdBoneKeyframe[];
+  morphKeyframes: VmdMorphKeyframe[];
+  maxFrame: number;
+  detectedFeatures: VmdDetectedFeatures;
+}
+
 export interface LoadedAnimationAsset {
   fileName: string;
   format: SourceFormat;
@@ -131,6 +181,8 @@ export interface LoadedAnimationAsset {
   detectedRig: string;
   /** Default scale to convert source translation units into meters (e.g. 0.01 for cm FBX/BVH, 0.08 for MMD) */
   suggestedUnitScale: number;
+  /** Raw parsed VMD data for direct frame evaluation & CCD-IK solving at export time */
+  vmdData?: ParsedVmd;
   /** Optional metadata extracted from file */
   metadata?: Record<string, string>;
 }
@@ -151,6 +203,11 @@ export interface ExportSettings {
   includeExpressions: boolean;
   includeFingers: boolean;
   clipName: string;
+  mmdArmAngleDeg: number;
+  mmdSolveLegIk: boolean;
+  mmdRigPreset: MmdRigPreset;
+  mmdLegScale: number;
+  mmdAutoGround: boolean;
 }
 
 export interface VrmaExportResult {
@@ -159,6 +216,7 @@ export interface VrmaExportResult {
   frameCount: number;
   mappedBonesCount: number;
   expressionCount: number;
+  hasLookAt?: boolean;
   warnings: string[];
 }
 

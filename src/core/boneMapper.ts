@@ -15,9 +15,9 @@ const BONE_PATTERNS: Record<VrmHumanoidBoneName, RegExp[]> = {
     /^bip\d*_?pelvis$/i,
     /^root_?hips$/i,
     /^(hip|rootmotion|center)$/i,
+    /^下半身$/,
     /^腰$/,
     /^センター$/,
-    /^下半身$/,
   ],
   spine: [
     /^spine$/i,
@@ -141,6 +141,7 @@ const BONE_PATTERNS: Record<VrmHumanoidBoneName, RegExp[]> = {
     /^left_?toe(_?base)?$/i,
     /^j_bip_l_toebase$/i,
     /^bip\d*_?l_?toe0$/i,
+    /^左足先EX$/i,
     /^左つま先$/,
   ],
 
@@ -191,6 +192,7 @@ const BONE_PATTERNS: Record<VrmHumanoidBoneName, RegExp[]> = {
     /^right_?toe(_?base)?$/i,
     /^j_bip_r_toebase$/i,
     /^bip\d*_?r_?toe0$/i,
+    /^右足先EX$/i,
     /^右つま先$/,
   ],
 
@@ -241,6 +243,7 @@ const BONE_PATTERNS: Record<VrmHumanoidBoneName, RegExp[]> = {
     /^j_bip_l_hand$/i,
     /^bip\d*_?l_?hand$/i,
     /^左手首$/,
+    /^左手$/,
   ],
 
   // Right Arm
@@ -290,49 +293,50 @@ const BONE_PATTERNS: Record<VrmHumanoidBoneName, RegExp[]> = {
     /^j_bip_r_hand$/i,
     /^bip\d*_?r_?hand$/i,
     /^右手首$/,
+    /^右手$/,
   ],
 
   // Left Fingers
-  leftThumbMetacarpal: [/^leftthumbmetacarpal$/i, /^mixamorig:?lefthandthumb1$/i, /^thumb_?0?1_?l$/i, /^j_bip_l_thumb1$/i, /^左親指０$/],
-  leftThumbProximal: [/^leftthumbproximal$/i, /^mixamorig:?lefthandthumb2$/i, /^thumb_?0?2_?l$/i, /^j_bip_l_thumb2$/i, /^左親指１$/],
-  leftThumbDistal: [/^leftthumbdistal$/i, /^mixamorig:?lefthandthumb3$/i, /^thumb_?0?3_?l$/i, /^j_bip_l_thumb3$/i, /^左親指２$/],
+  leftThumbMetacarpal: [/^leftthumbmetacarpal$/i, /^mixamorig:?lefthandthumb1$/i, /^thumb_?0?1_?l$/i, /^j_bip_l_thumb1$/i, /^左親指0$/],
+  leftThumbProximal: [/^leftthumbproximal$/i, /^mixamorig:?lefthandthumb2$/i, /^thumb_?0?2_?l$/i, /^j_bip_l_thumb2$/i, /^左親指1$/],
+  leftThumbDistal: [/^leftthumbdistal$/i, /^mixamorig:?lefthandthumb3$/i, /^thumb_?0?3_?l$/i, /^j_bip_l_thumb3$/i, /^左親指2$/],
 
-  leftIndexProximal: [/^leftindexproximal$/i, /^mixamorig:?lefthandindex1$/i, /^index_?0?1_?l$/i, /^j_bip_l_index1$/i, /^左人指１$/],
-  leftIndexIntermediate: [/^leftindexintermediate$/i, /^mixamorig:?lefthandindex2$/i, /^index_?0?2_?l$/i, /^j_bip_l_index2$/i, /^左人指２$/],
-  leftIndexDistal: [/^leftindexdistal$/i, /^mixamorig:?lefthandindex3$/i, /^index_?0?3_?l$/i, /^j_bip_l_index3$/i, /^左人指３$/],
+  leftIndexProximal: [/^leftindexproximal$/i, /^mixamorig:?lefthandindex1$/i, /^index_?0?1_?l$/i, /^j_bip_l_index1$/i, /^左人指1$/],
+  leftIndexIntermediate: [/^leftindexintermediate$/i, /^mixamorig:?lefthandindex2$/i, /^index_?0?2_?l$/i, /^j_bip_l_index2$/i, /^左人指2$/],
+  leftIndexDistal: [/^leftindexdistal$/i, /^mixamorig:?lefthandindex3$/i, /^index_?0?3_?l$/i, /^j_bip_l_index3$/i, /^左人指3$/],
 
-  leftMiddleProximal: [/^leftmiddleproximal$/i, /^mixamorig:?lefthandmiddle1$/i, /^middle_?0?1_?l$/i, /^j_bip_l_middle1$/i, /^左中指１$/],
-  leftMiddleIntermediate: [/^leftmiddleintermediate$/i, /^mixamorig:?lefthandmiddle2$/i, /^middle_?0?2_?l$/i, /^j_bip_l_middle2$/i, /^左中指２$/],
-  leftMiddleDistal: [/^leftmiddledistal$/i, /^mixamorig:?lefthandmiddle3$/i, /^middle_?0?3_?l$/i, /^j_bip_l_middle3$/i, /^左中指３$/],
+  leftMiddleProximal: [/^leftmiddleproximal$/i, /^mixamorig:?lefthandmiddle1$/i, /^middle_?0?1_?l$/i, /^j_bip_l_middle1$/i, /^左中指1$/],
+  leftMiddleIntermediate: [/^leftmiddleintermediate$/i, /^mixamorig:?lefthandmiddle2$/i, /^middle_?0?2_?l$/i, /^j_bip_l_middle2$/i, /^左中指2$/],
+  leftMiddleDistal: [/^leftmiddledistal$/i, /^mixamorig:?lefthandmiddle3$/i, /^middle_?0?3_?l$/i, /^j_bip_l_middle3$/i, /^左中指3$/],
 
-  leftRingProximal: [/^leftringproximal$/i, /^mixamorig:?lefthandring1$/i, /^ring_?0?1_?l$/i, /^j_bip_l_ring1$/i, /^左薬指１$/],
-  leftRingIntermediate: [/^leftringintermediate$/i, /^mixamorig:?lefthandring2$/i, /^ring_?0?2_?l$/i, /^j_bip_l_ring2$/i, /^左薬指２$/],
-  leftRingDistal: [/^leftringdistal$/i, /^mixamorig:?lefthandring3$/i, /^ring_?0?3_?l$/i, /^j_bip_l_ring3$/i, /^左薬指３$/],
+  leftRingProximal: [/^leftringproximal$/i, /^mixamorig:?lefthandring1$/i, /^ring_?0?1_?l$/i, /^j_bip_l_ring1$/i, /^左薬指1$/],
+  leftRingIntermediate: [/^leftringintermediate$/i, /^mixamorig:?lefthandring2$/i, /^ring_?0?2_?l$/i, /^j_bip_l_ring2$/i, /^左薬指2$/],
+  leftRingDistal: [/^leftringdistal$/i, /^mixamorig:?lefthandring3$/i, /^ring_?0?3_?l$/i, /^j_bip_l_ring3$/i, /^左薬指3$/],
 
-  leftLittleProximal: [/^leftlittleproximal$/i, /^mixamorig:?lefthandpinky1$/i, /^pinky_?0?1_?l$/i, /^j_bip_l_little1$/i, /^左小指１$/],
-  leftLittleIntermediate: [/^leftlittleintermediate$/i, /^mixamorig:?lefthandpinky2$/i, /^pinky_?0?2_?l$/i, /^j_bip_l_little2$/i, /^左小指２$/],
-  leftLittleDistal: [/^leftlittledistal$/i, /^mixamorig:?lefthandpinky3$/i, /^pinky_?0?3_?l$/i, /^j_bip_l_little3$/i, /^左小指３$/],
+  leftLittleProximal: [/^leftlittleproximal$/i, /^mixamorig:?lefthandpinky1$/i, /^pinky_?0?1_?l$/i, /^j_bip_l_little1$/i, /^左小指1$/],
+  leftLittleIntermediate: [/^leftlittleintermediate$/i, /^mixamorig:?lefthandpinky2$/i, /^pinky_?0?2_?l$/i, /^j_bip_l_little2$/i, /^左小指2$/],
+  leftLittleDistal: [/^leftlittledistal$/i, /^mixamorig:?lefthandpinky3$/i, /^pinky_?0?3_?l$/i, /^j_bip_l_little3$/i, /^左小指3$/],
 
   // Right Fingers
-  rightThumbMetacarpal: [/^rightthumbmetacarpal$/i, /^mixamorig:?righthandthumb1$/i, /^thumb_?0?1_?r$/i, /^j_bip_r_thumb1$/i, /^右親指０$/],
-  rightThumbProximal: [/^rightthumbproximal$/i, /^mixamorig:?righthandthumb2$/i, /^thumb_?0?2_?r$/i, /^j_bip_r_thumb2$/i, /^右親指１$/],
-  rightThumbDistal: [/^rightthumbdistal$/i, /^mixamorig:?righthandthumb3$/i, /^thumb_?0?3_?r$/i, /^j_bip_r_thumb3$/i, /^右親指２$/],
+  rightThumbMetacarpal: [/^rightthumbmetacarpal$/i, /^mixamorig:?righthandthumb1$/i, /^thumb_?0?1_?r$/i, /^j_bip_r_thumb1$/i, /^右親指0$/],
+  rightThumbProximal: [/^rightthumbproximal$/i, /^mixamorig:?righthandthumb2$/i, /^thumb_?0?2_?r$/i, /^j_bip_r_thumb2$/i, /^右親指1$/],
+  rightThumbDistal: [/^rightthumbdistal$/i, /^mixamorig:?righthandthumb3$/i, /^thumb_?0?3_?r$/i, /^j_bip_r_thumb3$/i, /^右親指2$/],
 
-  rightIndexProximal: [/^rightindexproximal$/i, /^mixamorig:?righthandindex1$/i, /^index_?0?1_?r$/i, /^j_bip_r_index1$/i, /^右人指１$/],
-  rightIndexIntermediate: [/^rightindexintermediate$/i, /^mixamorig:?righthandindex2$/i, /^index_?0?2_?r$/i, /^j_bip_r_index2$/i, /^右人指２$/],
-  rightIndexDistal: [/^rightindexdistal$/i, /^mixamorig:?righthandindex3$/i, /^index_?0?3_?r$/i, /^j_bip_r_index3$/i, /^右人指３$/],
+  rightIndexProximal: [/^rightindexproximal$/i, /^mixamorig:?righthandindex1$/i, /^index_?0?1_?r$/i, /^j_bip_r_index1$/i, /^右人指1$/],
+  rightIndexIntermediate: [/^rightindexintermediate$/i, /^mixamorig:?righthandindex2$/i, /^index_?0?2_?r$/i, /^j_bip_r_index2$/i, /^右人指2$/],
+  rightIndexDistal: [/^rightindexdistal$/i, /^mixamorig:?righthandindex3$/i, /^index_?0?3_?r$/i, /^j_bip_r_index3$/i, /^右人指3$/],
 
-  rightMiddleProximal: [/^rightmiddleproximal$/i, /^mixamorig:?righthandmiddle1$/i, /^middle_?0?1_?r$/i, /^j_bip_r_middle1$/i, /^右中指１$/],
-  rightMiddleIntermediate: [/^rightmiddleintermediate$/i, /^mixamorig:?righthandmiddle2$/i, /^middle_?0?2_?r$/i, /^j_bip_r_middle2$/i, /^右中指２$/],
-  rightMiddleDistal: [/^rightmiddledistal$/i, /^mixamorig:?righthandmiddle3$/i, /^middle_?0?3_?r$/i, /^j_bip_r_middle3$/i, /^右中指３$/],
+  rightMiddleProximal: [/^rightmiddleproximal$/i, /^mixamorig:?righthandmiddle1$/i, /^middle_?0?1_?r$/i, /^j_bip_r_middle1$/i, /^右中指1$/],
+  rightMiddleIntermediate: [/^rightmiddleintermediate$/i, /^mixamorig:?righthandmiddle2$/i, /^middle_?0?2_?r$/i, /^j_bip_r_middle2$/i, /^右中指2$/],
+  rightMiddleDistal: [/^rightmiddledistal$/i, /^mixamorig:?righthandmiddle3$/i, /^middle_?0?3_?r$/i, /^j_bip_r_middle3$/i, /^右中指3$/],
 
-  rightRingProximal: [/^rightringproximal$/i, /^mixamorig:?righthandring1$/i, /^ring_?0?1_?r$/i, /^j_bip_r_ring1$/i, /^右薬指１$/],
-  rightRingIntermediate: [/^rightringintermediate$/i, /^mixamorig:?righthandring2$/i, /^ring_?0?2_?r$/i, /^j_bip_r_ring2$/i, /^右薬指２$/],
-  rightRingDistal: [/^rightringdistal$/i, /^mixamorig:?righthandring3$/i, /^ring_?0?3_?r$/i, /^j_bip_r_ring3$/i, /^右薬指３$/],
+  rightRingProximal: [/^rightringproximal$/i, /^mixamorig:?righthandring1$/i, /^ring_?0?1_?r$/i, /^j_bip_r_ring1$/i, /^右薬指1$/],
+  rightRingIntermediate: [/^rightringintermediate$/i, /^mixamorig:?righthandring2$/i, /^ring_?0?2_?r$/i, /^j_bip_r_ring2$/i, /^右薬指2$/],
+  rightRingDistal: [/^rightringdistal$/i, /^mixamorig:?righthandring3$/i, /^ring_?0?3_?r$/i, /^j_bip_r_ring3$/i, /^右薬指3$/],
 
-  rightLittleProximal: [/^rightlittleproximal$/i, /^mixamorig:?righthandpinky1$/i, /^pinky_?0?1_?r$/i, /^j_bip_r_little1$/i, /^右小指１$/],
-  rightLittleIntermediate: [/^rightlittleintermediate$/i, /^mixamorig:?righthandpinky2$/i, /^pinky_?0?2_?r$/i, /^j_bip_r_little2$/i, /^右小指２$/],
-  rightLittleDistal: [/^rightlittledistal$/i, /^mixamorig:?righthandpinky3$/i, /^pinky_?0?3_?r$/i, /^j_bip_r_little3$/i, /^右小指３$/],
+  rightLittleProximal: [/^rightlittleproximal$/i, /^mixamorig:?righthandpinky1$/i, /^pinky_?0?1_?r$/i, /^j_bip_r_little1$/i, /^右小指1$/],
+  rightLittleIntermediate: [/^rightlittleintermediate$/i, /^mixamorig:?righthandpinky2$/i, /^pinky_?0?2_?r$/i, /^j_bip_r_little2$/i, /^右小指2$/],
+  rightLittleDistal: [/^rightlittledistal$/i, /^mixamorig:?righthandpinky3$/i, /^pinky_?0?3_?r$/i, /^j_bip_r_little3$/i, /^右小指3$/],
 };
 
 function stripCommonPrefixes(name: string): string {
@@ -364,7 +368,7 @@ export function autoMapBones(sourceBones: SourceBoneInfo[]): BoneMapping {
 
     for (const src of rankedSourceBones) {
       if (usedSourceBones.has(src.name)) continue;
-      const raw = src.name.trim();
+      const raw = src.name.trim().normalize('NFKC');
       const cleaned = stripCommonPrefixes(raw);
       // Also test the leaf name after any namespace/colon (e.g. "Character1:Hips" or "mixamorigLeftUpperArm" -> "LeftUpperArm")
       const afterColon = raw.includes(':') ? raw.split(':').pop()!.trim() : raw;
@@ -385,15 +389,6 @@ export function autoMapBones(sourceBones: SourceBoneInfo[]): BoneMapping {
     if (bestMatch) {
       mapping[spec.name] = bestMatch;
       usedSourceBones.add(bestMatch);
-    }
-  }
-
-  // Fallback for MMD: if `hips` mapped to センター (which often only has position) vs 腰/下半身, prefer whichever exists & has tracks
-  if (mapping.hips === '腰') {
-    const hasTracks = sourceBones.find((b) => b.name === '腰' && (b.hasRotationTrack || b.hasPositionTrack));
-    const centerHasTracks = sourceBones.find((b) => b.name === 'センター' && (b.hasRotationTrack || b.hasPositionTrack));
-    if (!hasTracks && centerHasTracks) {
-      mapping.hips = 'センター';
     }
   }
 

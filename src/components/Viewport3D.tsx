@@ -10,6 +10,7 @@ import {
 } from '@pixiv/three-vrm-animation';
 import { Eye, Bone, RotateCcw, Upload, User } from 'lucide-react';
 import { createStudioMannequin, type StudioMannequin } from '../core/mannequin';
+import type { VrmAvatarProportions } from '../types/vrma';
 
 export interface Viewport3DProps {
   /** Compiled VRMA binary buffer to preview live via VRMAnimationLoaderPlugin */
@@ -25,7 +26,12 @@ export interface Viewport3DProps {
   onDropFile: (file: File) => void;
   onRequestLoadVrm: () => void;
   onClearVrm: () => void;
-  onVrmLoaded?: (info: { title: string; version: string; expressions: string[] }) => void;
+  onVrmLoaded?: (info: {
+    title: string;
+    version: string;
+    expressions: string[];
+    proportions: VrmAvatarProportions;
+  }) => void;
   onError?: (msg: string) => void;
 }
 
@@ -386,6 +392,43 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           VRMUtils.rotateVRM0(vrm);
         }
 
+        vrm.scene.updateMatrixWorld(true);
+        const hipsNode = vrm.humanoid.getNormalizedBoneNode('hips');
+        const lUpperLegNode = vrm.humanoid.getNormalizedBoneNode('leftUpperLeg');
+        const lLowerLegNode = vrm.humanoid.getNormalizedBoneNode('leftLowerLeg');
+        const lFootNode = vrm.humanoid.getNormalizedBoneNode('leftFoot');
+        const headNode = vrm.humanoid.getNormalizedBoneNode('head');
+
+        const hipsPos = new THREE.Vector3();
+        const lUpperLegPos = new THREE.Vector3();
+        const lLowerLegPos = new THREE.Vector3();
+        const lFootPos = new THREE.Vector3();
+        const headPos = new THREE.Vector3();
+
+        if (hipsNode) hipsNode.getWorldPosition(hipsPos);
+        if (lUpperLegNode) lUpperLegNode.getWorldPosition(lUpperLegPos);
+        if (lLowerLegNode) lLowerLegNode.getWorldPosition(lLowerLegPos);
+        if (lFootNode) lFootNode.getWorldPosition(lFootPos);
+        if (headNode) headNode.getWorldPosition(headPos);
+
+        const hipsHeight = hipsNode && hipsPos.y > 0.1 ? hipsPos.y : 0.9;
+        const upperLegHeight = lUpperLegNode && lUpperLegPos.y > 0.05 ? lUpperLegPos.y : hipsHeight * 0.92;
+        const thighLength =
+          lUpperLegNode && lLowerLegNode ? Math.max(0.1, lUpperLegPos.distanceTo(lLowerLegPos)) : hipsHeight * 0.45;
+        const shinLength =
+          lLowerLegNode && lFootNode ? Math.max(0.1, lLowerLegPos.distanceTo(lFootPos)) : hipsHeight * 0.43;
+        const ankleHeight = lFootNode ? Math.max(0.02, lFootPos.y) : 0.08;
+        const proportions: VrmAvatarProportions = {
+          hipsHeight,
+          upperLegHeight,
+          thighLength,
+          shinLength,
+          ankleHeight,
+          legLength: thighLength + shinLength,
+          hipHalfWidth: lUpperLegNode ? Math.max(0.04, Math.abs(lUpperLegPos.x - hipsPos.x)) : 0.085,
+          totalHeight: headNode ? Math.max(0.5, headPos.y + 0.18) : hipsHeight / 0.54,
+        };
+
         vrmRef.current = vrm;
         vrm.scene.visible = showMesh;
         scene.add(vrm.scene);
@@ -404,6 +447,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           title: String(metaAny.name || metaAny.title || vrmAvatarData.name),
           version: vrm.meta.metaVersion === '0' ? 'VRM 0.x' : 'VRM 1.0',
           expressions: exprList,
+          proportions,
         });
 
         rebindAnimation(vrmAnimRef.current);
